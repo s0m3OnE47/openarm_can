@@ -85,6 +85,11 @@ def _hit_thresholds(comp, idx):
 def bump_to_limit(openarm, comp, joint_id,
                   step_deg=0.2, kp=45.0, kd=1.2, torque_bias=0.0):
     """Step until mechanical stop. Return traveled delta [rad]."""
+    is_gripper = (len(comp.get_motors()) == 1)
+    if is_gripper:
+        kp = min(kp, 15.0)
+        kd = min(kd, 0.5)
+    
     idx = int(joint_id)
     step_rad = np.deg2rad(step_deg)
     tau_cmd = np.copysign(1.0, step_deg) * abs(torque_bias)
@@ -93,10 +98,22 @@ def bump_to_limit(openarm, comp, joint_id,
     q_start = motors[idx].get_position()
     q_target = q_start
 
+    max_travel_rad = mech_lim.get(joint_id, [0, np.pi])[1] - mech_lim.get(joint_id, [0, np.pi])[0]
+    max_travel_rad *= 1.2
+
     dq_th, tau_th = _hit_thresholds(comp, idx)
 
     while True:
         q_target += step_rad
+
+        if abs(q_target - q_start) > max_travel_rad:
+            m = comp.get_motors()[idx]
+            delta_rad = m.get_position() - q_start
+            delta_deg = np.rad2deg(delta_rad)
+            print(f"[WARN] max travel reached (Joint {joint_id.name}): "
+                  f"{delta_rad:.4f} rad / {delta_deg:.2f}°")
+            return float(delta_rad)
+
         comp.mit_control_one(idx, oa.MITParam(kp, kd, q_target, 0.0, tau_cmd))
         openarm.recv_all()
         time.sleep(0.005)
@@ -264,7 +281,7 @@ def main():
     print(f"parser arg : {args}")
 
     # Init
-    openarm = oa.OpenArm(args.canport, True)
+    openarm = oa.OpenArm(args.canport, False)
     openarm.init_arm_motors(
         [oa.MotorType.DM8009, oa.MotorType.DM8009, oa.MotorType.DM4340, oa.MotorType.DM4340,
          oa.MotorType.DM4310, oa.MotorType.DM4310, oa.MotorType.DM4310],
