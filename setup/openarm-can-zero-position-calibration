@@ -32,7 +32,7 @@ class JointID(IntEnum):
     J5 = 4
     J6 = 5
     J7 = 6
-    GRIPPER = 0
+    GRIPPER = 7  # distinct key, motor 0 on the separate gripper component
 
 
 MECH_LIM_V1 = {
@@ -85,7 +85,7 @@ JOINT_SIGN = {
 def interpolate(openarm, comp, joint_id: JointID, delta_rad,
                 kp=52.0, kd=1.5, torque_assist=0.0, interp_time=2.0):
     """Linear interp: current -> current+delta with MIT control."""
-    idx = int(joint_id)
+    idx = 0 if joint_id == JointID.GRIPPER else int(joint_id)
     m = comp.get_motors()[idx]
     q0 = m.get_position()
     q1 = q0 + float(delta_rad)
@@ -109,10 +109,17 @@ def _hit_thresholds(comp, idx):
     return 0.1, 2.0
 
 
-def bump_to_limit(openarm, comp, joint_id,
+def bump_to_limit(openarm, comp, joint_id, mech_lim,
                   step_deg=0.2, kp=45.0, kd=1.2, torque_bias=0.0):
     """Step until mechanical stop. Return traveled delta [rad]."""
-    idx = int(joint_id)
+    is_gripper = (len(comp.get_motors()) == 1)
+    if is_gripper != (joint_id == JointID.GRIPPER):
+        raise ValueError("Joint and motor group disagree")
+    if is_gripper:
+        kp = min(kp, 15.0)
+        kd = min(kd, 0.5)
+
+    idx = 0 if joint_id == JointID.GRIPPER else int(joint_id)
     step_rad = np.deg2rad(step_deg)
     tau_cmd = np.copysign(1.0, step_deg) * abs(torque_bias)
 
@@ -120,10 +127,21 @@ def bump_to_limit(openarm, comp, joint_id,
     q_start = motors[idx].get_position()
     q_target = q_start
 
+    a, b = mech_lim[joint_id]
+    max_travel_rad = 1.2 * abs(b - a)
+    if not np.isfinite(max_travel_rad) or max_travel_rad <= 0 or not (
+            np.isfinite(step_rad) and step_rad != 0 and np.isfinite(q_start)):
+        raise ValueError("Invalid stop search parameters")
+
     dq_th, tau_th = _hit_thresholds(comp, idx)
 
     while True:
         q_target += step_rad
+
+        if abs(q_target - q_start) > max_travel_rad:
+            raise RuntimeError(
+                f"{joint_id.name}: no stop detected within travel budget")
+
         comp.mit_control_one(idx, oa.MITParam(kp, kd, q_target, 0.0, tau_cmd))
         openarm.recv_all()
         time.sleep(0.005)
@@ -172,15 +190,16 @@ def _run_right_sequence(openarm, arm, grip, mech_lim):
         interpolate(openarm, grip, JointID.GRIPPER, pre_delta,
                     kp=10.0, kd=0.9, interp_time=interp_t)
         time.sleep(0.5)
-    d_grip = bump_to_limit(openarm, grip, JointID.GRIPPER, step_deg=grip_step)
+    d_grip = bump_to_limit(openarm, grip, JointID.GRIPPER,
+                           mech_lim, step_deg=grip_step)
 
     time.sleep(0.5)
-    d_j4 = bump_to_limit(openarm, arm,  JointID.J4, step_deg=-0.2)
+    d_j4 = bump_to_limit(openarm, arm,  JointID.J4, mech_lim, step_deg=-0.2)
     time.sleep(0.5)
 
     interpolate(openarm, arm, JointID.J2, np.deg2rad(5),  interp_time=0.4)
     time.sleep(0.5)
-    d_j3 = bump_to_limit(openarm, arm,  JointID.J3)
+    d_j3 = bump_to_limit(openarm, arm,  JointID.J3, mech_lim)
     time.sleep(0.5)
 
     interpolate(openarm, arm, JointID.J3, -
@@ -191,22 +210,22 @@ def _run_right_sequence(openarm, arm, grip, mech_lim):
     interpolate(openarm, arm, JointID.J4,  np.pi / 2.0)
     time.sleep(0.5)
 
-    d_j5 = bump_to_limit(openarm, arm,  JointID.J5)
+    d_j5 = bump_to_limit(openarm, arm,  JointID.J5, mech_lim)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J5, -mech_lim[JointID.J5][1])
     time.sleep(0.5)
 
-    d_j6 = bump_to_limit(openarm, arm,  JointID.J6)
+    d_j6 = bump_to_limit(openarm, arm,  JointID.J6, mech_lim)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J6, -mech_lim[JointID.J6][1])
     time.sleep(0.5)
 
-    d_j7 = bump_to_limit(openarm, arm,  JointID.J7)
+    d_j7 = bump_to_limit(openarm, arm,  JointID.J7, mech_lim)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J7, -mech_lim[JointID.J7][1])
     time.sleep(0.5)
 
-    d_j2 = bump_to_limit(openarm, arm,  JointID.J2, step_deg=-0.2)
+    d_j2 = bump_to_limit(openarm, arm,  JointID.J2, mech_lim, step_deg=-0.2)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J2, np.deg2rad(
         10), interp_time=0.9, kp=280, kd=2.0)
@@ -217,7 +236,7 @@ def _run_right_sequence(openarm, arm, grip, mech_lim):
     interpolate(openarm, arm, JointID.J4, j4_fold)
     time.sleep(0.5)
 
-    d_j1 = bump_to_limit(openarm, arm,  JointID.J1,
+    d_j1 = bump_to_limit(openarm, arm,  JointID.J1, mech_lim,
                          step_deg=-0.2, kp=280, kd=2.1)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J1, np.deg2rad(80))
@@ -269,14 +288,15 @@ def _run_left_sequence(openarm, arm, grip, mech_lim, robot_version='v1'):
                         kp=10.0, kd=0.9, interp_time=interp_t)
             time.sleep(0.5)
 
-    d_grip = bump_to_limit(openarm, grip, JointID.GRIPPER, step_deg=grip_step)
+    d_grip = bump_to_limit(openarm, grip, JointID.GRIPPER,
+                           mech_lim, step_deg=grip_step)
     time.sleep(0.5)
-    d_j4 = bump_to_limit(openarm, arm,  JointID.J4, step_deg=-0.2)
+    d_j4 = bump_to_limit(openarm, arm,  JointID.J4, mech_lim, step_deg=-0.2)
     time.sleep(0.5)
 
     interpolate(openarm, arm, JointID.J2, -np.deg2rad(5), interp_time=0.4)
     time.sleep(0.5)
-    d_j3 = bump_to_limit(openarm, arm,  JointID.J3)
+    d_j3 = bump_to_limit(openarm, arm,  JointID.J3, mech_lim)
     time.sleep(0.5)
 
     interpolate(openarm, arm, JointID.J3, -
@@ -287,22 +307,22 @@ def _run_left_sequence(openarm, arm, grip, mech_lim, robot_version='v1'):
     interpolate(openarm, arm, JointID.J4,  np.pi / 2.0)
     time.sleep(0.5)
 
-    d_j5 = bump_to_limit(openarm, arm,  JointID.J5)
+    d_j5 = bump_to_limit(openarm, arm,  JointID.J5, mech_lim)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J5, -mech_lim[JointID.J5][1])
     time.sleep(0.5)
 
-    d_j6 = bump_to_limit(openarm, arm,  JointID.J6)
+    d_j6 = bump_to_limit(openarm, arm,  JointID.J6, mech_lim)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J6, -mech_lim[JointID.J6][1])
     time.sleep(0.5)
 
-    d_j7 = bump_to_limit(openarm, arm,  JointID.J7)
+    d_j7 = bump_to_limit(openarm, arm,  JointID.J7, mech_lim)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J7, -mech_lim[JointID.J7][1])
     time.sleep(0.5)
 
-    d_j2 = bump_to_limit(openarm, arm,  JointID.J2)
+    d_j2 = bump_to_limit(openarm, arm,  JointID.J2, mech_lim)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J2, -np.deg2rad(10),
                 interp_time=0.9, kp=280, kd=2.0)
@@ -313,7 +333,7 @@ def _run_left_sequence(openarm, arm, grip, mech_lim, robot_version='v1'):
     interpolate(openarm, arm, JointID.J4, j4_fold)
     time.sleep(0.5)
 
-    d_j1 = bump_to_limit(openarm, arm,  JointID.J1, kp=280, kd=2.1)
+    d_j1 = bump_to_limit(openarm, arm,  JointID.J1, mech_lim, kp=280, kd=2.1)
     time.sleep(0.5)
     interpolate(openarm, arm, JointID.J1, -np.deg2rad(80))
     time.sleep(0.5)
@@ -350,7 +370,8 @@ def run_calibration(canport: str, arm_side: str, robot_version: str):
         mech_lim = MECH_LIM_V1
 
     # Init
-    openarm = oa.OpenArm(canport, True)
+    # The calibrated V1 uses classical CAN. Preserve the V2 transport.
+    openarm = oa.OpenArm(canport, robot_version != 'v1')
     openarm.init_arm_motors(
         [oa.MotorType.DM8009, oa.MotorType.DM8009, oa.MotorType.DM4340, oa.MotorType.DM4340,
          oa.MotorType.DM4310, oa.MotorType.DM4310, oa.MotorType.DM4310],
@@ -440,7 +461,10 @@ def main():
                         choices=['v1', 'v2'])
     args = parser.parse_args()
     if args.canport is None:
-        args.canport = 'can1' if args.arm_side == 'left_arm' else 'can0'
+        if args.robot_version == 'v1':
+            args.canport = 'can0' if args.arm_side == 'left_arm' else 'can1'
+        else:
+            args.canport = 'can1' if args.arm_side == 'left_arm' else 'can0'
     print(f"parser arg : {args}")
 
     run_calibration(args.canport, args.arm_side, args.robot_version)

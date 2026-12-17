@@ -4,6 +4,15 @@ A C++ library for CAN communication with OpenArm robotic hardware, supporting Da
 This library is a part of [OpenArm](https://github.com/enactic/openarm/). See detailed setup guide and docs [here](https://docs.openarm.dev/software/can).
 
 
+## Calibrated V1 on this fork
+
+The V1 examples use classical CAN. The local V1 wiring is left on `can0` and right on `can1`.
+The [ROS 2 checkout](https://github.com/s0m3OnE47/openarm_ros2) uses the matching [calibrated description](https://github.com/s0m3OnE47/openarm_description).
+
+For inspection use the offline zero guide in `robot-integration/scripts/calibrate_zero_soft.py`.
+The separate legacy calibration program under `setup/` drives motors and writes encoder zeros.
+Its stock stop sequence is unverified on this rig. Do not use it for the desk-mounted guide.
+
 ## Quick Start
 
 ### Prerequisites

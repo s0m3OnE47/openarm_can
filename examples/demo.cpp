@@ -25,9 +25,9 @@ int main() {
         std::cout << "=== OpenArm CAN Example ===" << std::endl;
         std::cout << "This example demonstrates the OpenArm API functionality" << std::endl;
 
-        // Initialize OpenArm with CAN interface and enable CAN-FD
+        // Initialize OpenArm with classical CAN
         std::cout << "Initializing OpenArm CAN..." << std::endl;
-        openarm::can::socket::OpenArm openarm("can0", true);  // Use CAN-FD on can0 interface
+        openarm::can::socket::OpenArm openarm("can0", false);  // Classical CAN on can0
 
         // Initialize arm motors
         std::vector<openarm::damiao_motor::MotorType> motor_types = {

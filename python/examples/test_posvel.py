@@ -14,8 +14,8 @@
 import openarm_can as oa
 import time
 
-# Create OpenArm instance
-arm = oa.OpenArm("can0", True)
+# Use classical CAN on this V1 rig.
+arm = oa.OpenArm("can0", False)
 
 # Initialize arm motors
 motor_types = [oa.MotorType.DM4310]
