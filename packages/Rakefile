@@ -115,7 +115,7 @@ class OpenArmCANPackageTask < PackageTask
   end
 
   def docker_image(os, architecture)
-    "ghcr.io/#{github_repository.gsub("_", "-")}-package:#{super}"
+    "ghcr.io/#{github_repository.downcase.gsub("_", "-")}-package:#{super}"
   end
 
   def ubuntu_targets_default
