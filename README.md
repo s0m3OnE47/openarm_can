@@ -6,10 +6,18 @@ This library is a part of [OpenArm](https://github.com/enactic/openarm/). See de
 
 ## Calibrated V1 on this fork
 
+This fork adapts [Enactic’s CAN library](https://github.com/enactic/openarm_can) to a two-arm V1 installation. The [C++ example](examples/demo.cpp) and [Python example](python/examples/example.py) show the classical CAN setting. Both can operate motors.
+
+**Failure case** · A stop search can exhaust its travel budget without detecting a mechanical stop. The [regression tests](test/test_calibration_limits.py) use a stub motor to check that the search aborts and that the gripper uses its own range. Run them from the repository root with NumPy and pytest installed. No CAN interface is needed.
+
+```sh
+python3 -m pytest -q test/test_calibration_limits.py
+```
+
 The V1 examples use classical CAN. The local V1 wiring is left on `can0` and right on `can1`.
 The [ROS 2 checkout](https://github.com/s0m3OnE47/openarm_ros2) uses the matching [calibrated description](https://github.com/s0m3OnE47/openarm_description).
 
-For inspection use the offline zero guide in `robot-integration/scripts/calibrate_zero_soft.py`.
+For inspection use the offline zero guide in the [integration workspace](https://github.com/s0m3OnE47/robot-integration/blob/grasp-pose/docs/ZERO_GUIDE.md).
 The separate legacy calibration program under `setup/` drives motors and writes encoder zeros.
 Its stock stop sequence is unverified on this rig. Do not use it for the desk-mounted guide.
 
